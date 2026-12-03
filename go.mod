@@ -3,10 +3,10 @@ module github.com/nexssp/transportai
 go 1.27.4
 
 require (
-	github.com/nexssp/flow v0.111.0
+	github.com/nexssp/flow v0.114.0
 	github.com/nexssp/kernel v1.0.0
 	github.com/nexssp/testkit v0.7.0
-	github.com/nexssp/transport v0.24.0
+	github.com/nexssp/transport v0.25.0
 	golang.org/x/sync v0.25.0
 )
 
