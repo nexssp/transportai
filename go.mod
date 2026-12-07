@@ -3,7 +3,7 @@ module github.com/nexssp/transportai
 go 1.27.4
 
 require (
-	github.com/nexssp/flow v0.114.0
+	github.com/nexssp/flow v0.121.0
 	github.com/nexssp/kernel v1.0.0
 	github.com/nexssp/testkit v0.7.0
 	github.com/nexssp/transport v0.25.0
@@ -26,7 +26,6 @@ require (
 	github.com/mattn/go-colorable v0.1.13 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/nexssp/validation v0.7.0 // indirect
-	github.com/tetratelabs/wazero v1.12.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
