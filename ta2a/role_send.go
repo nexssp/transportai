@@ -54,14 +54,42 @@ func (t *Transport) Send(ctx context.Context, msg Message) (Task, error) {
 		msg = effectiveMsg
 	}
 
+	workingTask := Task{
+		ID:          taskID,
+		ContextID:   msg.ContextID,
+		Status:      TaskStatusWorking,
+		State:       string(TaskStatusWorking),
+		History:     history,
+		Transitions: transitions,
+		CallbackURL: callbackURL,
+	}
+	t.recordTask(workingTask)
+
+	execCtx, cancel := context.WithCancel(ctx)
+	active := t.registerActiveTask(taskID, cancel)
+	defer func() {
+		cancel()
+		t.unregisterActiveTask(taskID, active)
+	}()
+	if storedTask, getErr := t.Get(execCtx, taskID); getErr == nil && storedTask.Status == TaskStatusCanceled {
+		cancel()
+	}
+
 	effectiveText := normalizeMessageText(msg)
 	if msg.Text == "" && effectiveText != "" {
 		msg.Text = effectiveText
 	}
 
-	res, decodedTarget, execErr := executeWithPrecedence(ctx, exec, msg, binding, effectiveText)
+	res, decodedTarget, execErr := executeWithPrecedence(execCtx, exec, msg, binding, effectiveText)
 
 	finalStatus, finalTaskText, finalArtifacts, taskErr := buildTaskResult(res, decodedTarget, execErr, binding)
+	if execCtx.Err() != nil {
+		finalStatus = TaskStatusCanceled
+		finalTaskText = ""
+		finalArtifacts = nil
+		taskErr = nil
+		execErr = nil
+	}
 
 	transitions = append(transitions, StateTransition{
 		From:      TaskStatusWorking,
@@ -85,8 +113,11 @@ func (t *Transport) Send(ctx context.Context, msg Message) (Task, error) {
 	}
 
 	t.recordTask(task)
+	if storedTask, getErr := t.Get(ctx, taskID); getErr == nil {
+		task = storedTask
+	}
 
-	if callbackURL != "" {
+	if callbackURL != "" && task.Status != TaskStatusCanceled {
 		go t.dispatchWebhook(ctx, callbackURL, task)
 	}
 

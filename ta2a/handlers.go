@@ -25,11 +25,13 @@ func (e maxBytesError) Error() string { return e.cause.Error() }
 func (e maxBytesError) Unwrap() error { return e.cause }
 
 func (t *Transport) setupRoutes() {
-	t.mux.HandleFunc("GET /.well-known/agent-card.json", t.handleAgentCard)
+	t.mux.HandleFunc("GET /.well-known/agent-card.json", t.handleStandardAgentCard)
+	t.mux.HandleFunc("GET /legacy/agent-card.json", t.handleAgentCard)
 	t.mux.HandleFunc("POST /message/send", t.handleSend)
 	t.mux.HandleFunc("POST /message/stream", t.handleStream)
 	t.mux.HandleFunc("POST /tasks/get", t.handleGet)
 	t.mux.HandleFunc("POST /tasks/cancel", t.handleCancel)
+	t.setupA2ARoutes()
 }
 
 func (t *Transport) authenticate(ctx context.Context, r *http.Request) (context.Context, error) {
@@ -80,6 +82,31 @@ func (t *Transport) handleAgentCard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, card)
+}
+
+func (t *Transport) handleStandardAgentCard(w http.ResponseWriter, r *http.Request) {
+	ctx, scope, release := xctx.NewScope(r.Context())
+	defer release()
+
+	scope.Endpoint = "/.well-known/agent-card.json"
+	scope.RequestID = r.Header.Get(transport.HeaderRequestID)
+	ctx, err := t.authenticate(ctx, r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+
+	card, err := t.loadAgentCard(ctx)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	response, err := t.agentCardResponse(r, card)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, response)
 }
 
 func (t *Transport) handleSend(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package ta2a
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -45,6 +46,40 @@ type AgentCard struct {
 	DefaultOutputModes []string            `json:"defaultOutputModes,omitempty"`
 	Skills             []string            `json:"skills,omitempty"`
 	Roles              map[string]RoleHelp `json:"roles,omitempty"`
+}
+
+func (c *AgentCard) UnmarshalJSON(data []byte) error {
+	type agentCardAlias AgentCard
+	var wire struct {
+		agentCardAlias
+		Skills json.RawMessage `json:"skills"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*c = AgentCard(wire.agentCardAlias)
+	if len(wire.Skills) == 0 || string(wire.Skills) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(wire.Skills, &c.Skills); err == nil {
+		return nil
+	}
+	var skills []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(wire.Skills, &skills); err != nil {
+		return err
+	}
+	c.Skills = make([]string, 0, len(skills))
+	for _, skill := range skills {
+		if skill.Name != "" {
+			c.Skills = append(c.Skills, skill.Name)
+		} else if skill.ID != "" {
+			c.Skills = append(c.Skills, skill.ID)
+		}
+	}
+	return nil
 }
 
 type PartType string

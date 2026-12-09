@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/nexssp/flow/compiler/contracts"
 	"github.com/nexssp/kernel/action"
 	"github.com/nexssp/transport"
@@ -38,12 +39,19 @@ type Transport struct {
 	bindings map[string]AgentBinding
 	mu       sync.RWMutex
 
-	tasks            map[string]Task
-	tasksByContext   map[string]string
-	pendingApprovals map[string]pendingApprovalEntry
-	taskMu           sync.RWMutex
-	taskSeq          atomic.Uint64
-	taskTTL          time.Duration
+	tasks               map[string]Task
+	tasksByContext      map[string]string
+	pendingApprovals    map[string]pendingApprovalEntry
+	taskMu              sync.RWMutex
+	taskSeq             atomic.Uint64
+	taskTTL             time.Duration
+	activeMu            sync.Mutex
+	activeTasks         map[string]*activeTask
+	a2aTaskIDsMu        sync.RWMutex
+	a2aTaskIDs          map[string]a2aTaskLink
+	a2aPublicBaseURL    string
+	a2aIdentityResolver A2AIdentityResolver
+	a2aRequestOptions   []a2asrv.RequestHandlerOption
 
 	server       *http.Server
 	serverMu     sync.Mutex
@@ -72,6 +80,8 @@ func New(addr string, agent Agent, opts ...Option) *Transport {
 		tasks:            make(map[string]Task),
 		tasksByContext:   make(map[string]string),
 		pendingApprovals: make(map[string]pendingApprovalEntry),
+		activeTasks:      make(map[string]*activeTask),
+		a2aTaskIDs:       make(map[string]a2aTaskLink),
 		mux:              http.NewServeMux(),
 		maxBodyBytes:     1 << 20,
 		taskTTL:          24 * time.Hour,
@@ -263,6 +273,7 @@ func (t *Transport) runCleanupLoop(ctx context.Context) {
 			return
 		case now := <-ticker.C:
 			t.sweepExpiredTasks(now.UTC())
+			t.sweepExpiredA2ATaskIDs(now.UTC())
 		}
 	}
 }
