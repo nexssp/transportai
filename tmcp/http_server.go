@@ -13,8 +13,8 @@ import (
 )
 
 // ListenAndServe exposes the authenticated MCP HTTP handler on addr until ctx is canceled.
-// The handler supports the legacy SSE endpoint at /mcp/sse and message posts at
-// /mcp/message. No write timeout is set because SSE streams are long-lived.
+// The modern Streamable HTTP endpoint is /mcp; /mcp/sse and /mcp/message remain
+// available for legacy clients. No write timeout is set because SSE streams are long-lived.
 func (t *Transport) ListenAndServe(ctx context.Context, addr string) error {
 	if addr == "" {
 		return errors.New("mcp HTTP listen address is required")

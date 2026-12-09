@@ -20,19 +20,20 @@ import (
 )
 
 type Transport struct {
-	serverInfo  ServerInfo
-	logLevel    string
-	actions     map[string]action.AnyAction
-	resources   map[string]Resource
-	templates   []ResourceTemplate
-	prompts     map[string]PromptTemplate
-	completions CompletionResolver
-	routes      map[string]rpcHandler
-	sessions    map[string]chan Response
-	writerMu    sync.Mutex
-	mu          sync.RWMutex
-	logger      *slog.Logger
-	traceCalls  bool
+	serverInfo     ServerInfo
+	logLevel       string
+	actions        map[string]action.AnyAction
+	resources      map[string]Resource
+	templates      []ResourceTemplate
+	prompts        map[string]PromptTemplate
+	completions    CompletionResolver
+	routes         map[string]rpcHandler
+	sessions       map[string]chan Response
+	allowedOrigins map[string]struct{}
+	writerMu       sync.Mutex
+	mu             sync.RWMutex
+	logger         *slog.Logger
+	traceCalls     bool
 }
 
 var _ transport.Transport = (*Transport)(nil)
@@ -46,14 +47,15 @@ func New(serverName, version string) *Transport {
 	}
 
 	t := &Transport{
-		serverInfo: ServerInfo{Name: serverName, Version: version},
-		logLevel:   "info",
-		actions:    make(map[string]action.AnyAction),
-		resources:  make(map[string]Resource),
-		templates:  make([]ResourceTemplate, 0),
-		prompts:    make(map[string]PromptTemplate),
-		sessions:   make(map[string]chan Response),
-		logger:     slog.Default(),
+		serverInfo:     ServerInfo{Name: serverName, Version: version},
+		logLevel:       "info",
+		actions:        make(map[string]action.AnyAction),
+		resources:      make(map[string]Resource),
+		templates:      make([]ResourceTemplate, 0),
+		prompts:        make(map[string]PromptTemplate),
+		sessions:       make(map[string]chan Response),
+		allowedOrigins: make(map[string]struct{}),
+		logger:         slog.Default(),
 	}
 
 	t.registerRoutes()
@@ -183,12 +185,19 @@ func (t *Transport) Serve(ctx context.Context, in io.Reader, out io.Writer) erro
 
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 			var req Request
-			if unmarshalErr := json.Unmarshal(trimmed, &req); unmarshalErr != nil {
+			decoder := json.NewDecoder(bytes.NewReader(trimmed))
+			decoder.UseNumber()
+			if unmarshalErr := decoder.Decode(&req); unmarshalErr != nil {
 				t.writeSafe(encoder, errorResponse(nil, CodeParseError, "Parse error"))
 			} else {
-				resp := t.dispatch(ctx, req)
-				if req.ID != nil {
-					t.writeSafe(encoder, resp)
+				var extra any
+				if trailingErr := decoder.Decode(&extra); !errors.Is(trailingErr, io.EOF) {
+					t.writeSafe(encoder, errorResponse(nil, CodeParseError, "Parse error"))
+				} else {
+					resp := t.dispatch(ctx, req)
+					if req.ID != nil {
+						t.writeSafe(encoder, resp)
+					}
 				}
 			}
 		}
@@ -219,6 +228,16 @@ func (t *Transport) dispatch(ctx context.Context, req Request) Response {
 	if req.JSONRPC != jsonRPCVersion || req.Method == "" {
 		return errorResponse(req.ID, CodeInvalidRequest, "Invalid Request")
 	}
+	metadata, hasModernMetadata, metadataErr := requestMetadataFrom(req)
+	if hasModernMetadata {
+		if metadataErr != nil {
+			return errorResponse(req.ID, CodeInvalidParams, metadataErr.Error())
+		}
+		return t.dispatchModern(ctx, req, metadata)
+	}
+	if req.Method == "server/discover" {
+		return errorResponse(req.ID, CodeInvalidParams, "server/discover requires modern request metadata")
+	}
 
 	handler, ok := t.routes[req.Method]
 	if !ok {
@@ -230,6 +249,7 @@ func (t *Transport) dispatch(ctx context.Context, req Request) Response {
 
 func (t *Transport) registerRoutes() {
 	t.routes = map[string]rpcHandler{
+		"server/discover":           t.handleDiscover,
 		"initialize":                t.handleInitialize,
 		"notifications/initialized": t.handleNoop,
 		"ping":                      t.handleNoop,
@@ -238,7 +258,7 @@ func (t *Transport) registerRoutes() {
 		"tools/call":                t.handleToolsCall,
 		"resources/list":            t.handleResourcesList,
 		"resources/templates/list":  t.handleResourceTemplatesList,
-		"resources/read":            t.handleResourcesRead,
+		methodResourcesRead:         t.handleResourcesRead,
 		"prompts/list":              t.handlePromptsList,
 		"prompts/get":               t.handlePromptsGet,
 		"completion/complete":       t.handleCompletionComplete,

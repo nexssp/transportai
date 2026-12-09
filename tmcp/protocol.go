@@ -4,14 +4,20 @@ import (
 	"encoding/json"
 )
 
-const ProtocolVersion = "2024-11-05"
+const (
+	ProtocolVersion       = "2026-07-28"
+	LegacyProtocolVersion = "2024-11-05"
+	methodResourcesRead   = "resources/read"
+)
 
 const (
-	CodeParseError     = -32700
-	CodeInvalidRequest = -32600
-	CodeMethodNotFound = -32601
-	CodeInvalidParams  = -32602
-	CodeInternalError  = -32603
+	CodeParseError                 = -32700
+	CodeInvalidRequest             = -32600
+	CodeMethodNotFound             = -32601
+	CodeInvalidParams              = -32602
+	CodeInternalError              = -32603
+	CodeHeaderMismatch             = -32020
+	CodeUnsupportedProtocolVersion = -32022
 )
 
 type Request struct {
@@ -31,6 +37,7 @@ type Response struct {
 type RPCError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 func (e *RPCError) Error() string { return e.Message }
@@ -41,4 +48,8 @@ func successResponse(id, result any) Response {
 
 func errorResponse(id any, code int, msg string) Response {
 	return Response{JSONRPC: "2.0", ID: id, Error: &RPCError{Code: code, Message: msg}}
+}
+
+func errorResponseWithData(id any, code int, msg string, data any) Response {
+	return Response{JSONRPC: "2.0", ID: id, Error: &RPCError{Code: code, Message: msg, Data: data}}
 }

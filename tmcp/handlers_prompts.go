@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 )
 
 func (t *Transport) handlePromptsList(_ context.Context, req Request) Response {
@@ -14,6 +15,7 @@ func (t *Transport) handlePromptsList(_ context.Context, req Request) Response {
 	for _, p := range t.prompts {
 		list = append(list, p)
 	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return successResponse(req.ID, map[string]any{"prompts": list})
 }
 

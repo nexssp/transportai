@@ -27,8 +27,9 @@ type ContentBlock struct {
 }
 
 type ToolCallResult struct {
-	Content []ContentBlock `json:"content"`
-	IsError bool           `json:"isError,omitempty"`
+	Content           []ContentBlock `json:"content"`
+	IsError           bool           `json:"isError,omitempty"`
+	StructuredContent any            `json:"structuredContent,omitempty"`
 }
 
 type ToolDescriptor struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 )
 
 func (t *Transport) handleResourcesList(_ context.Context, req Request) Response {
@@ -14,6 +15,7 @@ func (t *Transport) handleResourcesList(_ context.Context, req Request) Response
 	for _, r := range t.resources {
 		list = append(list, r)
 	}
+	sort.Slice(list, func(i, j int) bool { return list[i].URI < list[j].URI })
 	return successResponse(req.ID, map[string]any{"resources": list})
 }
 
@@ -21,10 +23,11 @@ func (t *Transport) handleResourceTemplatesList(_ context.Context, req Request) 
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
-	list := t.templates
+	list := append([]ResourceTemplate(nil), t.templates...)
 	if list == nil {
 		list = make([]ResourceTemplate, 0)
 	}
+	sort.Slice(list, func(i, j int) bool { return list[i].URITemplate < list[j].URITemplate })
 	return successResponse(req.ID, map[string]any{"resourceTemplates": list})
 }
 

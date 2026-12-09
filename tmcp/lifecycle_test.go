@@ -3,6 +3,7 @@ package tmcp_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -40,6 +41,25 @@ func TestServe_EOFAfterUnterminatedLine(t *testing.T) {
 	}
 	if out.Len() == 0 {
 		t.Fatal("expected response for final unterminated line")
+	}
+}
+
+func TestServeRejectsMultipleMessagesOnOneLine(t *testing.T) {
+	t.Parallel()
+
+	server := tmcp.New("multiple-messages", "1.0.0")
+	payload := `{"jsonrpc":"2.0","id":1,"method":"ping"}{"jsonrpc":"2.0","id":2,"method":"ping"}`
+	var out bytes.Buffer
+	if err := server.Serve(context.Background(), strings.NewReader(payload), &out); err != nil {
+		t.Fatalf("Serve failed: %v", err)
+	}
+
+	var response tmcp.Response
+	if err := json.NewDecoder(&out).Decode(&response); err != nil {
+		t.Fatalf("decode parse-error response: %v", err)
+	}
+	if response.Error == nil || response.Error.Code != tmcp.CodeParseError {
+		t.Fatalf("error = %+v, want parse error", response.Error)
 	}
 }
 

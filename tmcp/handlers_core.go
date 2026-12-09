@@ -7,7 +7,7 @@ import (
 
 func (t *Transport) handleInitialize(_ context.Context, req Request) Response {
 	return successResponse(req.ID, InitializeResult{
-		ProtocolVersion: ProtocolVersion,
+		ProtocolVersion: LegacyProtocolVersion,
 		ServerInfo:      t.serverInfo,
 		Capabilities: ServerCapabilities{
 			Tools:       map[string]bool{capabilityListChanged: false},
@@ -16,6 +16,24 @@ func (t *Transport) handleInitialize(_ context.Context, req Request) Response {
 			Logging:     map[string]any{},
 			Completions: map[string]any{},
 		},
+	})
+}
+
+func (t *Transport) handleDiscover(_ context.Context, req Request) Response {
+	capabilities := map[string]any{
+		"tools":     map[string]any{},
+		"resources": map[string]any{},
+		"prompts":   map[string]any{},
+	}
+	t.mu.RLock()
+	if t.completions != nil {
+		capabilities["completions"] = map[string]any{}
+	}
+	t.mu.RUnlock()
+
+	return successResponse(req.ID, map[string]any{
+		"supportedVersions": []string{ProtocolVersion},
+		"capabilities":      capabilities,
 	})
 }
 
@@ -62,10 +80,17 @@ func (t *Transport) handleCompletionComplete(ctx context.Context, req Request) R
 		}
 	}
 
+	total := len(values)
+	hasMore := total > 100
+	if hasMore {
+		values = values[:100]
+	}
+
 	return successResponse(req.ID, map[string]any{
 		"completion": map[string]any{
 			"values":  values,
-			"hasMore": false,
+			"total":   total,
+			"hasMore": hasMore,
 		},
 	})
 }

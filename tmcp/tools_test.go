@@ -129,8 +129,8 @@ func TestToolsCall_MissingTool(t *testing.T) {
 		"name": "missing.tool",
 	}, 1)
 
-	if resp.Error == nil || resp.Error.Code != tmcp.CodeMethodNotFound {
-		t.Fatalf("expected method not found, got %+v", resp.Error)
+	if resp.Error == nil || resp.Error.Code != tmcp.CodeInvalidParams {
+		t.Fatalf("expected invalid params for unknown tool, got %+v", resp.Error)
 	}
 }
 

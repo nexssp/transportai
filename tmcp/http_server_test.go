@@ -93,6 +93,7 @@ func TestHTTPHandlerRequiresBearerForEveryEndpoint(t *testing.T) {
 		path   string
 		body   string
 	}{
+		{name: "Streamable HTTP post", method: http.MethodPost, path: "/mcp"},
 		{name: "SSE stream", method: http.MethodGet, path: "/mcp/sse"},
 		{name: "message post", method: http.MethodPost, path: "/mcp/message", body: `{"jsonrpc":"2.0","id":1,"method":"ping"}`},
 	}

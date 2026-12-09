@@ -18,6 +18,7 @@ func (t *Transport) Handler() http.Handler {
 func (t *Transport) unprotectedHandler() http.Handler {
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("POST /mcp", t.serveStreamableHTTP)
 	mux.HandleFunc("GET /mcp/sse", t.serveSSE)
 	mux.HandleFunc("POST /mcp/message", t.serveHTTPMessage)
 
@@ -27,11 +28,17 @@ func (t *Transport) unprotectedHandler() http.Handler {
 // HTTPRoutes returns transport actions for any router that understands
 // thttp.RawHandler bindings.
 func (t *Transport) HTTPRoutes() []action.AnyAction {
+	streamableHandler := t.httpHandler(http.HandlerFunc(t.serveStreamableHTTP))
 	sseHandler := t.httpHandler(http.HandlerFunc(t.serveSSE))
 	messageHandler := t.httpHandler(http.HandlerFunc(t.serveHTTPMessage))
 	return []action.AnyAction{
+		action.New[any, any]("mcp.endpoint", nil).
+			Description("MCP Streamable HTTP Endpoint").
+			Route(thttp.RawHandler(http.MethodPost, "/mcp", streamableHandler.ServeHTTP)).
+			Build(),
+
 		action.New[any, any]("mcp.sse", nil).
-			Description("MCP SSE Transport").
+			Description("Legacy MCP HTTP+SSE Transport").
 			Route(thttp.RawHandler(http.MethodGet, "/mcp/sse", sseHandler.ServeHTTP)).
 			Build(),
 
@@ -97,7 +104,9 @@ func (t *Transport) serveHTTPMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.URL.Query().Get("sessionId")
 
 	var req Request
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.UseNumber()
+	if err := decoder.Decode(&req); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(errorResponse(nil, CodeParseError, "Malformed JSON payload")) //nolint:errcheck // response write failure is terminal

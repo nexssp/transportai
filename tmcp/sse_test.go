@@ -99,8 +99,8 @@ func TestHTTPRoutes(t *testing.T) {
 	srv := tmcp.New("routes", "1.0.0")
 	routes := srv.HTTPRoutes()
 
-	if len(routes) != 2 {
-		t.Fatalf("expected 2 HTTP routes, got %d", len(routes))
+	if len(routes) != 3 {
+		t.Fatalf("expected 3 HTTP routes, got %d", len(routes))
 	}
 
 	for _, route := range routes {

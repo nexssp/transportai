@@ -27,7 +27,7 @@ func TestInitialize(t *testing.T) {
 
 	resp.BindResult(t, &result)
 
-	if result.ProtocolVersion != tmcp.ProtocolVersion {
+	if result.ProtocolVersion != tmcp.LegacyProtocolVersion {
 		t.Fatalf("unexpected protocol version: %s", result.ProtocolVersion)
 	}
 	if result.ServerInfo.Name != "init-mcp" || result.ServerInfo.Version != "1.0.0" {

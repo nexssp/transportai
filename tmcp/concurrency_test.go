@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -92,5 +93,58 @@ func TestConcurrentHTTPRequests(t *testing.T) {
 		}(i)
 	}
 
+	wg.Wait()
+}
+
+func TestConcurrentTemplateListAndRegistration(t *testing.T) {
+	t.Setenv(tmcp.HTTPBearerTokenEnv, testHTTPBearerToken)
+	srv := newTestServer(t, "template-concurrent")
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	const workers, iterations = 8, 20
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for worker := range workers {
+		go func() {
+			defer wg.Done()
+			for iteration := range iterations {
+				srv.RegisterTemplate(tmcp.ResourceTemplate{
+					URITemplate: fmt.Sprintf("templates://%d/%d", worker, iteration),
+				})
+				payload, err := json.Marshal(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      iteration,
+					"method":  "resources/templates/list",
+				})
+				if err != nil {
+					t.Errorf("marshal request: %v", err)
+					return
+				}
+				request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/mcp/message", bytes.NewReader(payload))
+				if err != nil {
+					t.Errorf("build request: %v", err)
+					return
+				}
+				request.Header.Set("Content-Type", "application/json")
+				request.Header.Set("Authorization", "Bearer "+testHTTPBearerToken)
+				response, err := http.DefaultClient.Do(request)
+				if err != nil {
+					t.Errorf("send request: %v", err)
+					return
+				}
+				_, readErr := io.Copy(io.Discard, response.Body)
+				closeErr := response.Body.Close()
+				if readErr != nil || closeErr != nil {
+					t.Errorf("consume response: read=%v close=%v", readErr, closeErr)
+					return
+				}
+				if response.StatusCode != http.StatusOK {
+					t.Errorf("status = %d, want %d", response.StatusCode, http.StatusOK)
+					return
+				}
+			}
+		}()
+	}
 	wg.Wait()
 }
