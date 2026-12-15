@@ -114,32 +114,49 @@ type jsonSchemaProvider interface {
 }
 
 func inputSchemaForAction(act action.AnyAction) (any, error) {
-	schema := any(map[string]any{jsonSchemaKeyType: jsonSchemaTypeObject, jsonSchemaPropertiesKey: map[string]any{}})
+	var schema any
 	bindings := act.GetBindings()
 	for _, binding := range bindings {
 		toolBinding, ok := binding.(ToolBinding)
 		if ok && toolBinding.InputSchema != nil {
-			return toolBinding.InputSchema, nil
+			schema = toolBinding.InputSchema
+			break
 		}
 	}
-	for _, binding := range bindings {
-		provider, ok := binding.(jsonSchemaProvider)
-		if !ok {
-			continue
+	if schema == nil {
+		for _, binding := range bindings {
+			provider, ok := binding.(jsonSchemaProvider)
+			if !ok {
+				continue
+			}
+			inputSchema := provider.JSONSchema()
+			if inputSchema == nil {
+				return nil, errors.New("JSON Schema provider returned a nil schema")
+			}
+			schema = inputSchema
+			break
 		}
-		inputSchema := provider.JSONSchema()
-		if inputSchema == nil {
-			return nil, errors.New("JSON Schema provider returned a nil schema")
-		}
-		if root, ok := inputSchema[jsonSchemaKeyType].(string); !ok || root != jsonSchemaTypeObject {
-			return nil, errors.New("MCP tool inputSchema must have an object root")
-		}
-		return inputSchema, nil
 	}
-	if typed, ok := act.(action.TypedPayload); ok {
-		if reqPayload := typed.ReqPayload(); reqPayload != nil {
-			return BuildInputSchema(reqPayload), nil
+	if schema == nil {
+		if typed, ok := act.(action.TypedPayload); ok {
+			if reqPayload := typed.ReqPayload(); reqPayload != nil {
+				schema = BuildInputSchema(reqPayload)
+			}
 		}
+	}
+	if schema == nil {
+		schema = map[string]any{jsonSchemaKeyType: jsonSchemaTypeObject, jsonSchemaPropertiesKey: map[string]any{}}
+	}
+	return validateMCPInputSchema(schema)
+}
+
+func validateMCPInputSchema(schema any) (any, error) {
+	rootSchema, ok := schema.(map[string]any)
+	if !ok {
+		return nil, errors.New("MCP tool inputSchema must have an object root")
+	}
+	if root, ok := rootSchema[jsonSchemaKeyType].(string); !ok || root != jsonSchemaTypeObject {
+		return nil, errors.New("MCP tool inputSchema must have an object root")
 	}
 	return schema, nil
 }

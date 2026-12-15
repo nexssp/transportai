@@ -139,6 +139,32 @@ func TestToolsList_ExplicitBindingSchemaPrecedesProvider(t *testing.T) {
 	}
 }
 
+func TestToolsList_RejectsUnsupportedRootInExplicitBindingSchema(t *testing.T) {
+	t.Parallel()
+
+	explicit := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+	providerSchema := map[string]any{"type": "object", "properties": map[string]any{}}
+	act := action.New("pipeline.items", func(_ context.Context, input any) (any, error) {
+		return input, nil
+	}).Route(
+		tmcp.Tool("flow.items").WithInputSchema(explicit),
+		testJSONSchemaBinding{schema: providerSchema},
+	).Build()
+	srv := newTestServer(t, "explicit-array-root-schema", act)
+	client := newTestClient(t, srv)
+
+	resp := client.Call("tools/list", nil, 1)
+	if resp.Error == nil {
+		t.Fatal("tools/list error = nil, want unsupported explicit-schema error")
+	}
+	if resp.Error.Code != tmcp.CodeInternalError {
+		t.Fatalf("tools/list error code = %d, want %d", resp.Error.Code, tmcp.CodeInternalError)
+	}
+	if resp.Error.Message != "MCP tool inputSchema must have an object root" {
+		t.Fatalf("tools/list error = %q, want object-root validation error", resp.Error.Message)
+	}
+}
+
 func TestToolsList_SkipsUnsupportedRootWithoutHidingOtherTools(t *testing.T) {
 	t.Parallel()
 
