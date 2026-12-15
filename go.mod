@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
-	github.com/nexssp/flow v0.123.0
+	github.com/nexssp/flow v0.126.2
 	github.com/nexssp/kernel v1.1.1
 	github.com/nexssp/testkit v0.13.3
 	github.com/nexssp/transport v0.26.0
@@ -26,7 +26,7 @@ require (
 	github.com/leodido/go-urn v1.5.0 // indirect
 	github.com/mattn/go-colorable v0.1.13 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/nexssp/validation v0.7.0 // indirect
+	github.com/nexssp/validation v0.7.1 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect

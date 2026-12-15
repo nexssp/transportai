@@ -62,6 +62,140 @@ func TestToolsList_WithAction(t *testing.T) {
 	}
 }
 
+type testJSONSchemaBinding struct {
+	schema map[string]any
+}
+
+func (testJSONSchemaBinding) String() string { return "test:json-schema" }
+
+func (binding testJSONSchemaBinding) JSONSchema() map[string]any {
+	return binding.schema
+}
+
+func TestToolsList_UsesStructuralJSONSchemaBinding(t *testing.T) {
+	t.Parallel()
+
+	inputSchema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"token": map[string]any{"type": "string", "format": "password", "writeOnly": true},
+		},
+	}
+	act := action.New("pipeline.submit", func(_ context.Context, input map[string]any) (map[string]any, error) {
+		return input, nil
+	}).Route(
+		tmcp.Tool("flow.submit"),
+		testJSONSchemaBinding{schema: inputSchema},
+	).Build()
+	srv := newTestServer(t, "structural-schema", act)
+	client := newTestClient(t, srv)
+
+	resp := client.Call("tools/list", nil, 1)
+	var result struct {
+		Tools []struct {
+			InputSchema map[string]any `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	resp.BindResult(t, &result)
+	if len(result.Tools) != 1 {
+		t.Fatalf("listed tools = %d, want one", len(result.Tools))
+	}
+	if result.Tools[0].InputSchema["type"] != "object" {
+		t.Fatalf("inputSchema = %#v, want object root", result.Tools[0].InputSchema)
+	}
+	properties, ok := result.Tools[0].InputSchema["properties"].(map[string]any)
+	if !ok || properties["token"] == nil {
+		t.Fatalf("inputSchema properties = %#v, want token", result.Tools[0].InputSchema["properties"])
+	}
+}
+
+func TestToolsList_ExplicitBindingSchemaPrecedesProvider(t *testing.T) {
+	t.Parallel()
+
+	explicit := map[string]any{"type": "object", "properties": map[string]any{"explicit": map[string]any{"type": "boolean"}}}
+	arraySchema := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+	act := action.New("pipeline.submit", func(_ context.Context, input map[string]any) (map[string]any, error) {
+		return input, nil
+	}).Route(
+		tmcp.Tool("flow.submit").WithInputSchema(explicit),
+		testJSONSchemaBinding{schema: arraySchema},
+	).Build()
+	srv := newTestServer(t, "explicit-schema", act)
+	client := newTestClient(t, srv)
+
+	resp := client.Call("tools/list", nil, 1)
+	var result struct {
+		Tools []struct {
+			InputSchema map[string]any `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	resp.BindResult(t, &result)
+	if len(result.Tools) != 1 {
+		t.Fatalf("listed tools = %d, want one", len(result.Tools))
+	}
+	properties, ok := result.Tools[0].InputSchema["properties"].(map[string]any)
+	if !ok || properties["explicit"] == nil {
+		t.Fatalf("explicit InputSchema was not used: %#v", result.Tools[0].InputSchema)
+	}
+}
+
+func TestToolsList_SkipsUnsupportedRootWithoutHidingOtherTools(t *testing.T) {
+	t.Parallel()
+
+	arrayAction := action.New("pipeline.items", func(_ context.Context, input any) (any, error) {
+		return input, nil
+	}).Route(
+		tmcp.Tool("flow.items"),
+		testJSONSchemaBinding{schema: map[string]any{"type": "array", "items": map[string]any{"type": "string"}}},
+	).Build()
+	validAction := action.New("pipeline.submit", func(_ context.Context, input map[string]any) (map[string]any, error) {
+		return input, nil
+	}).Route(
+		tmcp.Tool("flow.submit"),
+		testJSONSchemaBinding{schema: map[string]any{"type": "object", "properties": map[string]any{}}},
+	).Build()
+	srv := newTestServer(t, "array-root-schema", arrayAction, validAction)
+	client := newTestClient(t, srv)
+
+	resp := client.Call("tools/list", nil, 1)
+	if resp.Error != nil {
+		t.Fatalf("tools/list error = %+v, want valid tools to remain discoverable", resp.Error)
+	}
+	var result struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	resp.BindResult(t, &result)
+	if len(result.Tools) != 1 || result.Tools[0].Name != "flow.submit" {
+		t.Fatalf("listed tools = %+v, want only valid sibling flow.submit", result.Tools)
+	}
+}
+
+func TestToolsList_ReturnsErrorWhenAllSchemasAreUnsupported(t *testing.T) {
+	t.Parallel()
+
+	arrayAction := action.New("pipeline.items", func(_ context.Context, input any) (any, error) {
+		return input, nil
+	}).Route(
+		tmcp.Tool("flow.items"),
+		testJSONSchemaBinding{schema: map[string]any{"type": "array", "items": map[string]any{"type": "string"}}},
+	).Build()
+	srv := newTestServer(t, "all-invalid-schemas", arrayAction)
+	client := newTestClient(t, srv)
+
+	resp := client.Call("tools/list", nil, 1)
+	if resp.Error == nil {
+		t.Fatal("tools/list error = nil, want unsupported-schema error")
+	}
+	if resp.Error.Code != tmcp.CodeInternalError {
+		t.Fatalf("tools/list error code = %d, want %d", resp.Error.Code, tmcp.CodeInternalError)
+	}
+	if resp.Error.Message != "MCP tool inputSchema must have an object root" {
+		t.Fatalf("tools/list error = %q, want object-root validation error", resp.Error.Message)
+	}
+}
+
 func TestToolsList_UsesMCPBindingName(t *testing.T) {
 	t.Parallel()
 

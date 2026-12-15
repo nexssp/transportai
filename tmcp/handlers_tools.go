@@ -3,20 +3,40 @@ package tmcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 
 	"github.com/nexssp/kernel/action"
 	"github.com/nexssp/kernel/xerr"
 )
 
-func (t *Transport) handleToolsList(_ context.Context, req Request) Response {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
+func (t *Transport) handleToolsList(ctx context.Context, req Request) Response {
+	type namedAction struct {
+		name string
+		act  action.AnyAction
+	}
 
-	tools := make([]ToolDescriptor, 0, len(t.actions))
+	t.mu.RLock()
+	actions := make([]namedAction, 0, len(t.actions))
 	for name, act := range t.actions {
+		actions = append(actions, namedAction{name: name, act: act})
+	}
+	t.mu.RUnlock()
+	sort.Slice(actions, func(i, j int) bool { return actions[i].name < actions[j].name })
+
+	tools := make([]ToolDescriptor, 0, len(actions))
+	firstSchemaError := ""
+	for _, item := range actions {
+		name, act := item.name, item.act
 		meta := act.Describe()
-		schema := inputSchemaForAction(act)
+		schema, schemaErr := inputSchemaForAction(act)
+		if schemaErr != nil {
+			if firstSchemaError == "" {
+				firstSchemaError = schemaErr.Error()
+			}
+			t.logger.WarnContext(ctx, "mcp_tool_schema_skipped", "tool", name, "error", schemaErr)
+			continue
+		}
 
 		desc := ""
 		if meta != nil {
@@ -37,8 +57,10 @@ func (t *Transport) handleToolsList(_ context.Context, req Request) Response {
 			InputSchema: schema,
 		})
 	}
-	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 
+	if len(tools) == 0 && firstSchemaError != "" {
+		return errorResponse(req.ID, CodeInternalError, firstSchemaError)
+	}
 	return successResponse(req.ID, map[string]any{"tools": tools})
 }
 
@@ -86,18 +108,38 @@ func (t *Transport) handleToolsCall(ctx context.Context, req Request) Response {
 	})
 }
 
-func inputSchemaForAction(act action.AnyAction) any {
+// jsonSchemaProvider is structural so TMCP does not import Flow or schema packages.
+type jsonSchemaProvider interface {
+	JSONSchema() map[string]any
+}
+
+func inputSchemaForAction(act action.AnyAction) (any, error) {
 	schema := any(map[string]any{jsonSchemaKeyType: jsonSchemaTypeObject, jsonSchemaPropertiesKey: map[string]any{}})
-	for _, binding := range act.GetBindings() {
+	bindings := act.GetBindings()
+	for _, binding := range bindings {
 		toolBinding, ok := binding.(ToolBinding)
 		if ok && toolBinding.InputSchema != nil {
-			return toolBinding.InputSchema
+			return toolBinding.InputSchema, nil
 		}
+	}
+	for _, binding := range bindings {
+		provider, ok := binding.(jsonSchemaProvider)
+		if !ok {
+			continue
+		}
+		inputSchema := provider.JSONSchema()
+		if inputSchema == nil {
+			return nil, errors.New("JSON Schema provider returned a nil schema")
+		}
+		if root, ok := inputSchema[jsonSchemaKeyType].(string); !ok || root != jsonSchemaTypeObject {
+			return nil, errors.New("MCP tool inputSchema must have an object root")
+		}
+		return inputSchema, nil
 	}
 	if typed, ok := act.(action.TypedPayload); ok {
 		if reqPayload := typed.ReqPayload(); reqPayload != nil {
-			return BuildInputSchema(reqPayload)
+			return BuildInputSchema(reqPayload), nil
 		}
 	}
-	return schema
+	return schema, nil
 }
