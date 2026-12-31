@@ -4,10 +4,10 @@ go 1.27.5
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
-	github.com/nexssp/flow v0.139.4
+	github.com/nexssp/flow v0.140.0
 	github.com/nexssp/kernel v1.1.2
 	github.com/nexssp/testkit v0.13.3
-	github.com/nexssp/transport v0.38.1
+	github.com/nexssp/transport v0.39.0
 	golang.org/x/sync v0.25.0
 )
 
